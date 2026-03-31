@@ -1,0 +1,212 @@
+---
+title: "Installation"
+description: "Install Claude Code from npm or build it from the leaked source using Bun."
+---
+
+## Requirements
+
+| Requirement | Version |
+|-------------|---------|
+| [Bun](https://bun.sh) | ≥ 1.1.0 |
+| Operating system | macOS, Linux, or Windows (WSL) |
+
+Claude Code runs on the **Bun runtime**, not Node.js. Bun provides native JSX/TSX support, the `bun:bundle` feature-flag system, and faster startup. Install it before proceeding.
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+
+Verify:
+
+```bash
+bun --version
+# 1.1.0 or later
+```
+
+## Install methods
+
+<Tabs>
+  <Tab title="npm (recommended)">
+    Install the `claude` binary globally from npm:
+
+    ```bash
+    npm install -g @anthropic-ai/claude-code
+    ```
+
+    This installs the binary named `claude` to your global `bin` directory. The package name matches the official Anthropic package (`@anthropic-ai/claude-code`).
+
+    <Note>
+      The version on npm corresponds to the leaked source at `v0.0.0-leaked`. This is not an official release from Anthropic.
+    </Note>
+
+    Verify the install:
+
+    ```bash
+    claude --version
+    ```
+  </Tab>
+  <Tab title="Build from source">
+    Build directly from the leaked source repository:
+
+    <Steps>
+      <Step title="Clone the repository">
+        ```bash
+        git clone https://github.com/RohitMidha23/claude-code.git
+        cd claude-code
+        ```
+      </Step>
+
+      <Step title="Install dependencies">
+        ```bash
+        bun install
+        ```
+      </Step>
+
+      <Step title="Build the bundle">
+        ```bash
+        bun run build
+        ```
+
+        For a minified production build:
+
+        ```bash
+        bun run build:prod
+        ```
+
+        The build script is `scripts/build-bundle.ts`. Output goes to the `dist/` directory.
+      </Step>
+
+      <Step title="Link the binary (optional)">
+        To make the `claude` command available globally:
+
+        ```bash
+        bun link
+        ```
+
+        Or run directly from source:
+
+        ```bash
+        bun src/entrypoints/cli.tsx
+        ```
+      </Step>
+    </Steps>
+
+    <Tip>
+      Use `bun run build:watch` during development for automatic rebuilds on file changes.
+    </Tip>
+  </Tab>
+  <Tab title="npx (no install)">
+    Run Claude Code without installing it globally:
+
+    ```bash
+    npx @anthropic-ai/claude-code
+    ```
+
+    This is useful for a one-off run or to test the version before committing to a global install.
+  </Tab>
+</Tabs>
+
+## Verify the installation
+
+Run the version check and diagnostics:
+
+```bash
+claude --version
+```
+
+```bash
+claude /doctor
+```
+
+`/doctor` runs `src/screens/Doctor.tsx` — a full-screen diagnostics UI that checks:
+
+- API connectivity to Anthropic
+- Authentication status
+- Required tool availability (e.g., `ripgrep` for `GrepTool`)
+- Connected MCP servers
+- Runtime and platform information
+
+Address any issues reported before starting a session.
+
+## Authentication
+
+Log in after installation:
+
+```bash
+claude /login
+```
+
+This starts an OAuth 2.0 flow (`src/services/oauth/`) that opens your browser. After completing the flow, credentials are stored locally.
+
+### macOS Keychain
+
+On macOS, Claude Code stores authentication tokens in the **system Keychain** via the keychain prefetch in `src/main.tsx`:
+
+```typescript
+startKeychainPrefetch()
+```
+
+This means your credentials survive restarts without re-authenticating. On Linux and Windows (WSL), tokens are stored in a local config file instead.
+
+To remove stored credentials:
+
+```bash
+claude /logout
+```
+
+## Platform notes
+
+<AccordionGroup>
+  <Accordion title="macOS">
+    - Keychain integration is available and used by default for secure credential storage.
+    - The macOS Keychain read is prefetched in parallel on startup for performance.
+    - All tools including `BashTool` work without additional configuration.
+  </Accordion>
+  <Accordion title="Linux">
+    - Credentials are stored in a local config file (no Keychain).
+    - Ensure `ripgrep` is installed for `GrepTool` to work:
+      ```bash
+      # Debian/Ubuntu
+      apt install ripgrep
+
+      # Arch
+      pacman -S ripgrep
+      ```
+    - `node-pty` (used for terminal emulation) requires native build tools. Install `build-essential` (Debian) or equivalent.
+  </Accordion>
+  <Accordion title="Windows (WSL)">
+    - Run Claude Code inside a WSL2 environment (Ubuntu or Debian recommended).
+    - Install Bun inside WSL, not in the Windows host environment.
+    - Keychain integration is not available; credentials use local config file storage.
+    - IDE bridge (`src/bridge/`) works with VS Code's WSL extension.
+  </Accordion>
+</AccordionGroup>
+
+## Build scripts reference
+
+The `package.json` `scripts` field exposes the following build targets:
+
+| Script | Command | Purpose |
+|--------|---------|---------|
+| `build` | `bun scripts/build-bundle.ts` | Development build |
+| `build:watch` | `bun scripts/build-bundle.ts --watch` | Watch mode |
+| `build:prod` | `bun scripts/build-bundle.ts --minify` | Minified production build |
+| `build:web` | `bun scripts/build-web.ts` | Web target build |
+| `typecheck` | `tsc --noEmit` | TypeScript type check |
+| `lint` | `biome check src/` | Lint with Biome |
+| `check` | `biome check src/ && tsc --noEmit` | Full check |
+
+## Entrypoints
+
+The `bin` field in `package.json` maps the `claude` binary to `src/entrypoints/cli.tsx`. Additional entrypoints:
+
+| File | Purpose |
+|------|---------|
+| `src/entrypoints/cli.tsx` | Default CLI session — launches the REPL |
+| `src/entrypoints/init.ts` | Config, OAuth, telemetry, and MDM initialization |
+| `src/entrypoints/mcp.ts` | Run Claude Code as an MCP server |
+| `src/entrypoints/sdk/` | Agent SDK for programmatic use |
+
+<Warning>
+  The `src/` directory is the original leaked source code and is the property of Anthropic. Do not redistribute it. For contributions to documentation or the MCP server, see the repository's `CONTRIBUTING.md`.
+</Warning>

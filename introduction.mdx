@@ -1,0 +1,116 @@
+---
+title: "Introduction"
+description: "Claude Code is Anthropic's terminal-native AI coding assistant — a full-featured CLI built on ~1,900 TypeScript source files and over 512,000 lines of code."
+---
+
+Claude Code brings Claude directly into your terminal. It reads and writes files, runs shell commands, searches codebases, manages git workflows, coordinates multi-agent tasks, connects to MCP servers, and bridges into your IDE — all driven by the same Claude model that powers claude.ai.
+
+<Note>
+  This documentation covers the **leaked source** of `@anthropic-ai/claude-code` at version `0.0.0-leaked`, published on 2026-03-31. The source is archived reference material. All original code is the property of Anthropic and is not licensed for redistribution.
+</Note>
+
+## What Claude Code can do
+
+<CardGroup cols={3}>
+  <Card title="~40 agent tools" icon="wrench">
+    File I/O, shell execution, ripgrep search, web fetch, Jupyter notebooks, LSP integration, and more
+  </Card>
+  <Card title="~85 slash commands" icon="terminal">
+    `/commit`, `/review`, `/mcp`, `/memory`, `/config`, `/doctor`, `/compact`, and many more
+  </Card>
+  <Card title="Multi-agent orchestration" icon="robot">
+    Spawn sub-agents with `AgentTool`, coordinate parallel work with `TeamCreateTool`, and manage tasks
+  </Card>
+  <Card title="MCP integration" icon="plug">
+    Connect to any Model Context Protocol server as a client, or run Claude Code itself as an MCP server
+  </Card>
+  <Card title="IDE bridge" icon="window">
+    Bidirectional bridge to VS Code and JetBrains extensions via `src/bridge/`
+  </Card>
+  <Card title="Persistent memory" icon="database">
+    Automatic memory extraction and cross-session recall via `src/memdir/` and `src/services/extractMemories/`
+  </Card>
+  <Card title="Plugin & skill system" icon="puzzle-piece">
+    Load third-party plugins via `src/plugins/` and reusable workflow skills via `src/skills/`
+  </Card>
+  <Card title="Voice input" icon="microphone">
+    Voice mode (feature-flagged) for hands-free interaction via `src/voice/`
+  </Card>
+  <Card title="Vim mode" icon="keyboard">
+    Full Vim keybinding support via `src/vim/` and `src/keybindings/`
+  </Card>
+</CardGroup>
+
+## Architecture overview
+
+Claude Code follows a pipeline model from user input to terminal output:
+
+```
+User Input → CLI Parser (Commander.js)
+           → Query Engine (src/QueryEngine.ts)
+           → LLM API (Anthropic SDK)
+           → Tool Execution Loop
+           → Terminal UI (React + Ink)
+```
+
+The entire UI layer is built with **React + Ink** — functional components, hooks, context providers, and a design system, all rendered to your terminal. The `QueryEngine.ts` file (~46K lines) drives the streaming API calls, tool-call loops, thinking mode, retries, and token counting at the core of every interaction.
+
+### Startup sequence
+
+On launch, `src/main.tsx` fires parallel prefetch side-effects (MDM policy reads, Keychain reads, API preconnect) before any heavy module evaluation, then hands off to `src/entrypoints/cli.tsx` for session orchestration. Initialization covers OAuth, telemetry, MCP connections, and feature flag checks.
+
+### Entrypoints
+
+| File | Role |
+|------|------|
+| `src/entrypoints/cli.tsx` | CLI session orchestration — the main path from launch to REPL |
+| `src/entrypoints/init.ts` | Config, telemetry, OAuth, and MDM policy initialization |
+| `src/entrypoints/mcp.ts` | MCP server mode — run Claude Code as an MCP server |
+| `src/entrypoints/sdk/` | Agent SDK for programmatic embedding |
+
+## Tech stack
+
+| Category | Technology |
+|----------|-----------|
+| Runtime | [Bun](https://bun.sh) ≥ 1.1.0 |
+| Language | TypeScript (strict), ~512K lines across ~1,900 files |
+| Terminal UI | [React](https://react.dev) 19 + [Ink](https://github.com/vadimdemedes/ink) |
+| CLI parsing | [Commander.js](https://github.com/tj/commander.js) (`@commander-js/extra-typings`) |
+| Schema validation | [Zod](https://zod.dev) v3 (^3.24) |
+| Code search | [ripgrep](https://github.com/BurntSushi/ripgrep) via `GrepTool` |
+| Protocols | [MCP SDK](https://modelcontextprotocol.io) · LSP |
+| API | [Anthropic SDK](https://docs.anthropic.com) `^0.39.0` |
+| Telemetry | OpenTelemetry (lazy-loaded, ~400KB) + gRPC (~700KB) |
+| Feature flags | [GrowthBook](https://www.growthbook.io/) |
+| Auth | OAuth 2.0 · JWT · macOS Keychain |
+
+### Feature flags (dead-code elimination)
+
+Claude Code uses Bun's `bun:bundle` to strip inactive features at build time:
+
+```typescript
+import { feature } from 'bun:bundle'
+
+if (feature('VOICE_MODE')) {
+  const voiceCommand = require('./commands/voice/index.js').default
+}
+```
+
+Notable flags: `PROACTIVE` · `KAIROS` · `BRIDGE_MODE` · `DAEMON` · `VOICE_MODE` · `AGENT_TRIGGERS` · `MONITOR_TOOL` · `COORDINATOR_MODE` · `WORKFLOW_SCRIPTS`
+
+## Explore further
+
+<CardGroup cols={2}>
+  <Card title="Architecture overview" icon="sitemap" href="/architecture/overview">
+    Deep-dive into the core pipeline, state management, UI layer, and build system
+  </Card>
+  <Card title="Tools reference" icon="wrench" href="/reference/tools">
+    Complete catalog of all ~40 agent tools with categories and permission model
+  </Card>
+  <Card title="Commands reference" icon="terminal" href="/reference/commands">
+    All ~85 slash commands organized by category
+  </Card>
+  <Card title="MCP server" icon="plug" href="/mcp-server/overview">
+    Use the `claude-code-explorer-mcp` package to browse the source interactively
+  </Card>
+</CardGroup>

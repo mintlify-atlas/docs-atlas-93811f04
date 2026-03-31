@@ -1,80 +1,215 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick start"
+description: "Get Claude Code running and explore your first workflows in minutes."
 ---
 
-## Get started in three steps
+This guide walks you through installing Claude Code, authenticating, and running your first session in the interactive REPL.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+- **Bun** ≥ 1.1.0 — the only required runtime. Install from [bun.sh](https://bun.sh).
+- An **Anthropic API key** or access to Claude through your organization's account.
+
+## Get started
+
+<Steps>
+  <Step title="Install Claude Code">
+    Install the `claude` binary globally from npm:
+
+    ```bash
+    npm install -g @anthropic-ai/claude-code
+    ```
+
+    Verify the installation:
+
+    ```bash
+    claude --version
+    ```
+
+    <Note>
+      The published npm package is `@anthropic-ai/claude-code`. The binary name is `claude`. See [Installation](/installation) for build-from-source instructions and platform notes.
+    </Note>
+  </Step>
+
+  <Step title="Authenticate">
+    Log in with your Anthropic account:
+
+    ```bash
+    claude /login
+    ```
+
+    This opens an OAuth flow in your browser. On macOS, credentials are stored securely in the system Keychain.
+
+    To log out at any time:
+
+    ```bash
+    claude /logout
+    ```
+  </Step>
+
+  <Step title="Run a diagnostics check">
+    Before your first session, verify that your environment is configured correctly:
+
+    ```bash
+    claude /doctor
+    ```
+
+    The `/doctor` command runs the `Doctor.tsx` full-screen UI (`src/screens/Doctor.tsx`), checking API connectivity, authentication, tool availability, and MCP server status. Fix any reported issues before continuing.
+  </Step>
+
+  <Step title="Start the REPL">
+    Launch the interactive REPL:
+
+    ```bash
+    claude
+    ```
+
+    You'll see the terminal UI rendered with React + Ink. Type a message or a slash command to begin.
+  </Step>
+</Steps>
+
+## First things to try
+
+Once you're in the REPL, start with these commands to get oriented:
 
 <AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
+  <Accordion title="Get help: /help">
+    List all available slash commands and their descriptions:
+
+    ```
+    /help
+    ```
+
+    Commands are grouped by category. Use this whenever you want to discover what's available.
   </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
+
+  <Accordion title="Check diagnostics: /doctor">
+    Run environment diagnostics at any time from inside the REPL:
+
+    ```
+    /doctor
+    ```
+
+    Reports on API connectivity, authentication status, tool availability, and connected MCP servers.
+  </Accordion>
+
+  <Accordion title="Ask Claude to read a file">
+    Ask Claude to read and explain a file in your project:
+
+    ```
+    Read src/main.tsx and explain what it does on startup
+    ```
+
+    Claude will invoke `FileReadTool` and stream a response with its analysis. You'll see each tool invocation rendered inline in the terminal.
+  </Accordion>
+
+  <Accordion title="Ask Claude to make an edit">
+    Ask Claude to modify a file. Claude will use `FileEditTool` (partial string replacement) or `FileWriteTool` (full overwrite) depending on the change:
+
+    ```
+    Add a JSDoc comment to the processInput function in src/utils/input.ts
+    ```
+
+    Claude will ask for permission before writing any changes, unless you're running in a non-interactive mode.
+  </Accordion>
+
+  <Accordion title="Run a shell command">
+    Ask Claude to run a shell command on your behalf:
+
+    ```
+    Run the test suite and summarize any failures
+    ```
+
+    Claude uses `BashTool` (`src/tools/BashTool`) to execute the command and feeds the output back into the conversation.
   </Accordion>
 </AccordionGroup>
 
-### Step 2: Deploy your changes
+## Sample REPL session
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+```
+$ claude
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+> Read package.json and tell me what runtime this project requires
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  I'll read your package.json now.
+  ╭─ FileReadTool ──────────────────────╮
+  │ path: package.json                  │
+  ╰─────────────────────────────────────╯
 
-### Step 3: Go live
+  The project requires **Bun ≥ 1.1.0** as its runtime (set in the
+  `engines.bun` field). It uses `bun@1.1.0` as the package manager.
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+> /commit
 
-## Next steps
+  ╭─ Git status ────────────────────────╮
+  │  M src/utils/helpers.ts             │
+  ╰─────────────────────────────────────╯
+  Draft commit message: "refactor: simplify input normalization helper"
+  Commit? [y/n]
+```
 
-Now that you have your docs running, explore these key features:
+## Useful slash commands
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="/commit" icon="code-branch">
+    Stage, draft a commit message, and commit — all from the REPL. Claude reads your diff and writes the message.
+  </Card>
+  <Card title="/review" icon="magnifying-glass">
+    Ask Claude for a code review of the current diff or a specific file. Uses a `PromptCommand` that injects your changes as context.
+  </Card>
+  <Card title="/config" icon="gear">
+    View and edit Claude Code settings interactively. Covers API keys, permission modes, themes, and more.
+  </Card>
+  <Card title="/memory" icon="database">
+    Manage persistent memory entries. Claude can recall facts across sessions using the `memdir` subsystem.
+  </Card>
+  <Card title="/compact" icon="compress">
+    Compress the conversation context when you approach the token limit. Summarizes history to free up context window space.
+  </Card>
+  <Card title="/cost" icon="dollar-sign">
+    Show token usage and estimated cost for the current session, tracked by `src/cost-tracker.ts`.
+  </Card>
 </CardGroup>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+## Common first workflows
+
+<Tabs>
+  <Tab title="Explore a codebase">
+    ```
+    > What is the overall structure of this project?
+    > How does authentication work in this codebase?
+    > Find all places where BashTool is invoked
+    ```
+
+    Claude uses `GlobTool`, `GrepTool`, and `FileReadTool` in sequence to navigate the codebase and synthesize an answer.
+  </Tab>
+  <Tab title="Fix a bug">
+    ```
+    > The /commit command fails with "no staged files" even when files are modified.
+    > Identify the cause and propose a fix.
+    ```
+
+    Claude will read relevant source files, identify the issue, and offer to apply a fix using `FileEditTool`.
+  </Tab>
+  <Tab title="Git workflow">
+    ```
+    > /review
+    > /commit
+    > /diff
+    ```
+
+    Use `/review` to get a code review of your uncommitted changes, `/commit` to commit them with a generated message, and `/diff` to inspect what changed.
+  </Tab>
+  <Tab title="Multi-agent task">
+    ```
+    > Run a security audit on src/services/oauth/ in a sub-agent
+    > and report back with findings
+    ```
+
+    Claude spawns a sub-agent using `AgentTool` (`src/tools/AgentTool`), runs the task in isolation, and returns the results to the main session.
+  </Tab>
+</Tabs>
+
+<Tip>
+  Use `/config` to set your preferred permission mode. The `bypassPermissions` mode skips approval prompts for trusted workflows; `plan` mode requires you to approve every tool call before execution.
+</Tip>

@@ -1,0 +1,178 @@
+---
+title: "Memory & task system"
+description: "How Claude Code persists knowledge across sessions and manages background and parallel work items."
+keywords: ["memory", "CLAUDE.md", "tasks", "multi-agent", "coordinator", "background tasks"]
+---
+
+Claude Code has two systems for managing state that persists beyond a single exchange: the **memory system** for knowledge that should survive across sessions, and the **task system** for work items that run in the background or in parallel.
+
+---
+
+## Memory system
+
+**Location:** `src/memdir/`
+
+Claude Code's persistent memory is based on `CLAUDE.md` files. These plain Markdown files are read at session start and injected into the context, giving Claude awareness of project conventions, user preferences, and previously captured facts.
+
+### Memory hierarchy
+
+<Tabs>
+  <Tab title="Project memory">
+    **File:** `CLAUDE.md` in the project root
+
+    Stores project-specific facts, coding conventions, architecture decisions, and team norms. Committed to version control so the whole team benefits.
+
+    ```markdown
+    # Project conventions
+
+    - Use `pnpm` for all package management
+    - All new components go in `src/components/`
+    - Run `pnpm test` before committing
+    ```
+  </Tab>
+  <Tab title="User memory">
+    **File:** `~/.claude/CLAUDE.md`
+
+    Stores personal preferences and cross-project knowledge. Not committed to version control — applies to all projects for this user.
+
+    ```markdown
+    # My preferences
+
+    - Always use TypeScript strict mode
+    - Prefer named exports over default exports
+    ```
+  </Tab>
+  <Tab title="Extracted memories">
+    **Location:** `src/services/extractMemories/`
+
+    Memories that Claude Code automatically extracts from conversations and stores for future sessions. Uses the `remember` skill to persist information the user explicitly wants saved.
+  </Tab>
+  <Tab title="Team memory sync">
+    **Location:** `src/services/teamMemorySync/`
+
+    Synchronizes shared team knowledge across members. Keeps a consistent `CLAUDE.md` in sync for distributed teams.
+  </Tab>
+</Tabs>
+
+### Managing memory
+
+<CardGroup cols={3}>
+  <Card title="/memory command" icon="brain">
+    View, edit, and clear memory entries directly from the REPL.
+  </Card>
+  <Card title="remember skill" icon="bookmark">
+    Invoke the `remember` skill to explicitly persist a fact from the current session to memory.
+  </Card>
+  <Card title="useMemoryUsage hook" icon="chart-bar">
+    The `useMemoryUsage` React hook tracks how much of the context window is consumed by memory content.
+  </Card>
+</CardGroup>
+
+---
+
+## Task system
+
+**Location:** `src/tasks/`
+
+The task system manages background and parallel work items — shell commands, local agents, remote agents, and parallel teammate processes.
+
+### Task types
+
+<AccordionGroup>
+  <Accordion title="LocalShellTask">
+    **Location:** `src/tasks/LocalShellTask/`
+
+    Executes a shell command in the background. The main session continues while the command runs, and output is captured for later retrieval.
+  </Accordion>
+  <Accordion title="LocalAgentTask">
+    **Location:** `src/tasks/LocalAgentTask/`
+
+    Runs a sub-agent locally. The sub-agent has its own context and tool access, operating independently from the main session.
+  </Accordion>
+  <Accordion title="RemoteAgentTask">
+    **Location:** `src/tasks/RemoteAgentTask/`
+
+    Runs an agent on a remote machine. Enables distributing work across multiple hosts.
+  </Accordion>
+  <Accordion title="InProcessTeammateTask">
+    **Location:** `src/tasks/InProcessTeammateTask/`
+
+    A parallel teammate agent running in the same process. Used for concurrent work on different parts of a task.
+  </Accordion>
+  <Accordion title="DreamTask">
+    **Location:** `src/tasks/DreamTask/`
+
+    A background "dreaming" process that runs autonomously in the background while the user is not actively interacting.
+  </Accordion>
+  <Accordion title="LocalMainSessionTask">
+    **Location:** `src/tasks/LocalMainSessionTask.ts`
+
+    Wraps the main interactive session as a task, enabling it to participate in the task management system.
+  </Accordion>
+</AccordionGroup>
+
+### Task tools
+
+The task system exposes six tools for managing work items:
+
+| Tool | Purpose |
+|------|---------|
+| `TaskCreateTool` | Create a new background task |
+| `TaskUpdateTool` | Update task status or metadata |
+| `TaskGetTool` | Retrieve details for a specific task |
+| `TaskListTool` | List all active and completed tasks |
+| `TaskOutputTool` | Retrieve the output of a task |
+| `TaskStopTool` | Stop a running task |
+
+---
+
+## Coordinator (multi-agent)
+
+**Location:** `src/coordinator/`
+
+The coordinator orchestrates multiple agents working in parallel on different aspects of a task. It is gated behind the `COORDINATOR_MODE` feature flag.
+
+<Warning>
+  The coordinator is an advanced feature gated behind `COORDINATOR_MODE`. It is stripped from standard builds. Enable it only in environments designed for multi-agent workflows.
+</Warning>
+
+### How it works
+
+<Steps>
+  <Step title="Coordinator lifecycle">
+    `coordinatorMode.ts` manages the full coordinator lifecycle — startup, agent registration, message routing, and shutdown.
+  </Step>
+  <Step title="Team creation">
+    `TeamCreateTool` and `TeamDeleteTool` create and disband named agent teams. Each team can work on a distinct subtask in parallel.
+  </Step>
+  <Step title="Inter-agent communication">
+    `SendMessageTool` enables agents to communicate with each other — passing results, asking for clarification, or handing off work.
+  </Step>
+  <Step title="Sub-agent spawning">
+    `AgentTool` spawns individual sub-agents on demand, giving the coordinator fine-grained control over parallelism.
+  </Step>
+</Steps>
+
+### Coordinator tools
+
+<CardGroup cols={2}>
+  <Card title="TeamCreateTool" icon="users">
+    Creates a named team of agents assigned to a specific subtask.
+  </Card>
+  <Card title="TeamDeleteTool" icon="user-minus">
+    Disbands a team once its work is complete.
+  </Card>
+  <Card title="SendMessageTool" icon="message-square">
+    Sends a message from one agent to another for inter-agent coordination.
+  </Card>
+  <Card title="AgentTool" icon="cpu">
+    Spawns a new sub-agent with a given task and context.
+  </Card>
+</CardGroup>
+
+## Related
+
+- [`/memory` command](/reference/commands) — Manage project and user memory
+- [`/tasks` command](/reference/commands) — Manage background tasks
+- [Architecture](/architecture/overview) — Feature flags including `COORDINATOR_MODE`
+- [Subsystems overview](/subsystems/permissions) — All subsystems at a glance

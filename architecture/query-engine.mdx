@@ -1,0 +1,191 @@
+---
+title: 'Query Engine'
+description: 'How src/QueryEngine.ts drives streaming responses, tool-call loops, thinking mode, retry logic, and token counting.'
+keywords: ['query engine', 'streaming', 'tool-call loop', 'thinking mode', 'retry', 'token counting', 'context management']
+---
+
+The Query Engine (`src/QueryEngine.ts`, ~46K lines) is the heart of Claude Code. It owns the complete lifecycle of a conversation: one `QueryEngine` instance per session, with each call to `submitMessage()` representing a new turn.
+
+```typescript
+export class QueryEngine {
+  private config: QueryEngineConfig
+  private mutableMessages: Message[]
+  private abortController: AbortController
+  private totalUsage: NonNullableUsage
+  private readFileState: FileStateCache
+
+  constructor(config: QueryEngineConfig) { ... }
+
+  async *submitMessage(
+    prompt: string | ContentBlockParam[],
+    options?: { uuid?: string; isMeta?: boolean },
+  ): AsyncGenerator<SDKMessage, void, unknown> { ... }
+}
+```
+
+State — message history, file cache, cumulative token usage — persists across turns within the same `QueryEngine` instance.
+
+---
+
+## Configuration
+
+`QueryEngineConfig` is the full set of dependencies injected at construction time:
+
+```typescript
+export type QueryEngineConfig = {
+  cwd: string
+  tools: Tools
+  commands: Command[]
+  mcpClients: MCPServerConnection[]
+  agents: AgentDefinition[]
+  canUseTool: CanUseToolFn
+  getAppState: () => AppState
+  setAppState: (f: (prev: AppState) => AppState) => void
+  initialMessages?: Message[]
+  readFileCache: FileStateCache
+  customSystemPrompt?: string
+  appendSystemPrompt?: string
+  userSpecifiedModel?: string
+  fallbackModel?: string
+  thinkingConfig?: ThinkingConfig
+  maxTurns?: number
+  maxBudgetUsd?: number
+  verbose?: boolean
+  abortController?: AbortController
+}
+```
+
+---
+
+## Responsibilities
+
+<AccordionGroup>
+  <Accordion title="Streaming responses">
+    `submitMessage()` is an `AsyncGenerator` that yields `SDKMessage` values as they stream from the Anthropic API. Callers iterate the generator to process each streamed chunk — partial text, tool-use blocks, and final stop reasons — as they arrive.
+
+    The system prompt is assembled at the start of each turn from:
+
+    1. The default system prompt (tool descriptions, context)
+    2. An optional `customSystemPrompt` that replaces the default
+    3. An optional `appendSystemPrompt` appended after the main prompt
+    4. Memory mechanics prompts when a memory path override is active
+  </Accordion>
+
+  <Accordion title="Tool-call loops">
+    When the LLM requests one or more tools, the Query Engine executes them and feeds the results back as new messages, then calls the API again. This loop continues until the LLM emits a final `end_turn` stop reason or the turn limit is reached.
+
+    ```
+    LLM response (with tool_use blocks)
+          ↓
+    Execute each tool via canUseTool → tool.call()
+          ↓
+    Append tool_result blocks to mutableMessages
+          ↓
+    Call API again with updated messages
+          ↓
+    Repeat until stop_reason === 'end_turn'
+    ```
+
+    Permission denials during tool execution are tracked and reported to SDK callers as `SDKPermissionDenial` entries.
+  </Accordion>
+
+  <Accordion title="Thinking mode">
+    Extended thinking is configured via `ThinkingConfig`:
+
+    ```typescript
+    export type ThinkingConfig =
+      | { type: 'disabled' }
+      | { type: 'adaptive' }       // Enabled by default when conditions are met
+      | { type: 'enabled'; budgetTokens: number }
+    ```
+
+    The Query Engine resolves the effective config at the start of each turn. `adaptive` mode calls `shouldEnableThinkingByDefault()` which evaluates model capability and environment signals. When thinking is active, budget tokens are reserved from the context window.
+  </Accordion>
+
+  <Accordion title="Retry logic">
+    Transient API failures are categorized by `categorizeRetryableAPIError()` from `src/services/api/errors.ts`. Retryable errors (rate limits, transient network errors) trigger automatic retries with exponential backoff. Non-retryable errors surface to the caller immediately.
+  </Accordion>
+
+  <Accordion title="Token counting and cost tracking">
+    Each API response returns usage metadata (input tokens, output tokens, cache read/write tokens). The Query Engine accumulates these into `totalUsage` across all turns in the session via `accumulateUsage()` and `updateUsage()` from `src/services/api/claude.ts`.
+
+    Cumulative cost is available via:
+
+    ```typescript
+    import { getModelUsage, getTotalAPIDuration, getTotalCost } from './cost-tracker.js'
+    ```
+
+    The `/cost` command reads these values and displays them to the user.
+  </Accordion>
+
+  <Accordion title="Context management">
+    The Query Engine manages `mutableMessages` — the full conversation history for the session. Before each API call it:
+
+    - Processes user input through `processUserInput()` (slash command detection, attachment handling)
+    - Fetches the current system prompt parts via `fetchSystemPromptParts()`
+    - Takes a file-state snapshot via `fileHistoryMakeSnapshot()` when file history is enabled
+    - Trims or compacts history when context window limits approach (via the `/compact` command or automatic compaction)
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Turn lifecycle
+
+<Steps>
+  <Step title="Process user input">
+    `processUserInput()` inspects the raw prompt for slash commands, file attachments, and metadata. Slash commands that match a registered `LocalCommand` or `LocalJSXCommand` are executed immediately and the turn short-circuits. `PromptCommand` matches are converted to message content.
+  </Step>
+
+  <Step title="Build system prompt">
+    `fetchSystemPromptParts()` assembles the system prompt from tool descriptions, memory contents, and context. The result is combined with any `customSystemPrompt` or `appendSystemPrompt` overrides.
+  </Step>
+
+  <Step title="Stream the API response">
+    The assembled messages and system prompt are sent to the Anthropic API via `query()` (`src/query.ts`). The generator yields each `SDKMessage` as it streams in, allowing the terminal UI to render partial output in real time.
+  </Step>
+
+  <Step title="Execute tool calls">
+    If the streamed response contains `tool_use` blocks, each tool is resolved from the registered `Tools` collection by name via `toolMatchesName()`. The `canUseTool` function is called to enforce the permission model before execution. Results are appended to `mutableMessages`.
+  </Step>
+
+  <Step title="Loop or finish">
+    After tool results are appended, the Query Engine calls the API again. This continues until `stop_reason === 'end_turn'`, the `maxTurns` limit is reached, the budget is exhausted, or the `AbortController` fires.
+  </Step>
+
+  <Step title="Persist session">
+    `recordTranscript()` and `flushSessionStorage()` write the updated conversation history to disk so it can be resumed with `/resume`.
+  </Step>
+</Steps>
+
+---
+
+## Feature-gated extensions
+
+The Query Engine conditionally imports modules based on build-time feature flags to keep the binary lean:
+
+```typescript
+import { feature } from 'bun:bundle'
+
+// Dead code elimination: conditional import for coordinator mode
+const getCoordinatorUserContext = feature('COORDINATOR_MODE')
+  ? require('./coordinator/coordinatorMode.js').getCoordinatorUserContext
+  : () => ({})
+
+// Dead code elimination: conditional import for snip compaction
+const snipModule = feature('HISTORY_SNIP')
+  ? require('./services/compact/snipCompact.js')
+  : null
+```
+
+<Note>
+  Modules imported behind a `feature()` guard are completely absent from binaries built without that flag — the conditional branch is eliminated at compile time, not at runtime.
+</Note>
+
+---
+
+## See also
+
+- [Architecture overview](/architecture/overview) — How the Query Engine fits into the full pipeline
+- [Tool System](/architecture/tool-system) — How tools are defined and invoked
+- [Command System](/architecture/command-system) — How slash commands interact with the Query Engine

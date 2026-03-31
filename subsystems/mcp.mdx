@@ -1,0 +1,115 @@
+---
+title: "MCP integration"
+description: "How Claude Code connects to external MCP servers as a client and exposes its own tools as an MCP server."
+keywords: ["MCP", "Model Context Protocol", "tool discovery", "MCP server", "MCP client"]
+---
+
+Claude Code has full bidirectional support for the Model Context Protocol (MCP). It acts as an **MCP client** — consuming tools and resources from external MCP servers — and can also run as an **MCP server**, exposing its own tools to other AI agents.
+
+The MCP integration lives in `src/services/mcp/`.
+
+## Client mode
+
+When connecting to external MCP servers, Claude Code provides the following capabilities:
+
+<CardGroup cols={2}>
+  <Card title="Tool discovery" icon="magnifying-glass">
+    Enumerates all tools exposed by connected MCP servers and makes them available in the tool-call loop.
+  </Card>
+  <Card title="Resource browsing" icon="folder-open">
+    Lists and reads MCP-exposed resources, allowing Claude to reference external data sources.
+  </Card>
+  <Card title="Dynamic tool loading" icon="bolt">
+    `ToolSearchTool` discovers and loads deferred tools from MCP servers at runtime without restarting.
+  </Card>
+  <Card title="Authentication" icon="lock">
+    `McpAuthTool` handles MCP server authentication flows, including OAuth and token-based auth.
+  </Card>
+  <Card title="Connectivity monitoring" icon="signal">
+    The `useMcpConnectivityStatus` hook tracks connection health for all registered MCP servers.
+  </Card>
+</CardGroup>
+
+## Server mode
+
+Claude Code can be launched as an MCP server via `src/entrypoints/mcp.ts`. In this mode, it exposes its own tools and resources over the MCP protocol, allowing other AI agents or automation systems to use Claude Code as a tool backend.
+
+```bash
+# Launch Claude Code in MCP server mode
+claude --mcp
+```
+
+<Note>
+  Server mode is intended for agent-to-agent workflows where another system needs to invoke Claude Code's tools programmatically.
+</Note>
+
+## MCP tools
+
+<AccordionGroup>
+  <Accordion title="MCPTool">
+    Invokes a tool on a connected MCP server. Takes the server name, tool name, and tool arguments as input.
+  </Accordion>
+  <Accordion title="ListMcpResourcesTool">
+    Lists all resources available on a connected MCP server. Returns resource URIs and metadata.
+  </Accordion>
+  <Accordion title="ReadMcpResourceTool">
+    Reads the contents of a specific MCP resource by URI.
+  </Accordion>
+  <Accordion title="McpAuthTool">
+    Initiates and completes the authentication flow for an MCP server that requires credentials.
+  </Accordion>
+  <Accordion title="ToolSearchTool">
+    Discovers deferred tools from MCP servers at runtime. Used for servers that expose large or dynamic tool sets.
+  </Accordion>
+</AccordionGroup>
+
+## Configuration
+
+MCP servers are configured using the `/mcp` slash command or by editing the settings file directly. The server approval flow is implemented in `src/services/mcpServerApproval.tsx`.
+
+<Steps>
+  <Step title="Open MCP configuration">
+    Run `/mcp` in the Claude Code REPL to open the MCP management interface.
+  </Step>
+  <Step title="Add a server">
+    Provide the server's connection details (transport type, URL or command, and any required environment variables).
+  </Step>
+  <Step title="Approve the server">
+    Claude Code will prompt you to approve the new server before connecting. This approval is stored in your settings.
+  </Step>
+  <Step title="Use server tools">
+    Once connected, the server's tools appear in Claude's tool-call loop automatically.
+  </Step>
+</Steps>
+
+## Use cases
+
+<Tabs>
+  <Tab title="Connecting to external servers">
+    Connect Claude Code to MCP servers that expose domain-specific tools — databases, internal APIs, code analysis services, or any MCP-compatible tool provider.
+
+    ```text
+    Claude Code (client) ──► External MCP Server
+                              - Database queries
+                              - Internal API calls
+                              - Custom tool logic
+    ```
+  </Tab>
+  <Tab title="Exposing Claude Code to agents">
+    Run Claude Code as an MCP server so other AI agents or orchestration systems can invoke its tools as part of a larger pipeline.
+
+    ```text
+    Orchestrating Agent ──► Claude Code (MCP server)
+                             - File editing tools
+                             - Bash execution
+                             - Search tools
+                             - All 40+ built-in tools
+    ```
+  </Tab>
+</Tabs>
+
+## Related
+
+- [`/mcp` command](/reference/commands) — Manage MCP server connections
+- [Tools reference](/reference/tools) — Full catalog of tools, including MCP-related tools
+- [Architecture](/architecture/overview) — How MCP fits into the core pipeline

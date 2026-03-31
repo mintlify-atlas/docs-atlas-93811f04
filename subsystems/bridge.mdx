@@ -1,0 +1,115 @@
+---
+title: "IDE bridge"
+description: "How Claude Code's CLI backend communicates with VS Code and JetBrains IDE extensions via a JWT-authenticated bridge layer."
+keywords: ["IDE bridge", "VS Code", "JetBrains", "BRIDGE_MODE", "JWT", "IDE integration"]
+---
+
+The bridge is a bidirectional communication layer connecting Claude Code's CLI with IDE extensions (VS Code, JetBrains). It allows the CLI to run as a backend for IDE-based interfaces.
+
+The bridge lives in `src/bridge/` and is gated behind the `BRIDGE_MODE` feature flag — it is stripped entirely from non-IDE builds.
+
+## Architecture
+
+```
+┌──────────────────┐         ┌──────────────────────┐
+│   IDE Extension  │◄───────►│   Bridge Layer       │
+│  (VS Code, JB)   │  JWT    │  (src/bridge/)       │
+│                  │  Auth   │                      │
+│  - UI rendering  │         │  - Session mgmt      │
+│  - File watching │         │  - Message routing   │
+│  - Diff display  │         │  - Permission proxy  │
+└──────────────────┘         └──────────┬───────────┘
+                                        │
+                                        ▼
+                              ┌──────────────────────┐
+                              │   Claude Code Core   │
+                              │  (QueryEngine, Tools)│
+                              └──────────────────────┘
+```
+
+The IDE extension handles UI concerns (rendering, file watching, diff display) while the CLI handles all AI and tool execution. The bridge layer routes messages between them and proxies permission prompts back to the IDE.
+
+## Key files
+
+<AccordionGroup>
+  <Accordion title="bridgeMain.ts">
+    Main bridge loop. Starts the bidirectional channel between the IDE extension and the Claude Code core. This is the entry point for bridge mode execution.
+  </Accordion>
+  <Accordion title="bridgeMessaging.ts">
+    Message protocol implementation — serialization and deserialization of all messages exchanged between the IDE and CLI.
+  </Accordion>
+  <Accordion title="bridgePermissionCallbacks.ts">
+    Routes permission prompts from Claude Code's permission system to the IDE, so the user is prompted via the IDE UI rather than the terminal.
+  </Accordion>
+  <Accordion title="bridgeApi.ts">
+    The API surface exposed to the IDE extension. Defines what the IDE can call on the CLI backend.
+  </Accordion>
+  <Accordion title="replBridge.ts">
+    Connects the active REPL session to the bridge channel, wiring the interactive session into the bidirectional protocol.
+  </Accordion>
+  <Accordion title="jwtUtils.ts">
+    JWT-based authentication utilities. The CLI and IDE extension exchange signed tokens to verify each other's identity before any messages are processed.
+  </Accordion>
+  <Accordion title="sessionRunner.ts">
+    Manages the lifecycle of a bridge session — creation, execution, and teardown.
+  </Accordion>
+  <Accordion title="createSession.ts">
+    Creates new bridge sessions, initializing the state and channel for a fresh IDE connection.
+  </Accordion>
+  <Accordion title="trustedDevice.ts">
+    Device trust verification. Ensures the IDE extension connecting to the CLI is on a recognized, trusted device.
+  </Accordion>
+  <Accordion title="workSecret.ts">
+    Workspace-scoped secrets used as part of the authentication handshake between the CLI and IDE.
+  </Accordion>
+  <Accordion title="inboundMessages.ts">
+    Handles messages arriving from the IDE, dispatching them to the appropriate handlers in the CLI core.
+  </Accordion>
+  <Accordion title="inboundAttachments.ts">
+    Handles file attachments sent from the IDE to the CLI (for example, files dragged into the IDE chat interface).
+  </Accordion>
+</AccordionGroup>
+
+## Authentication
+
+The bridge uses JWT-based authentication to secure the channel between the IDE extension and the CLI backend.
+
+<Steps>
+  <Step title="Session secret is established">
+    When the CLI starts in bridge mode, it generates a workspace-scoped secret via `workSecret.ts`.
+  </Step>
+  <Step title="IDE extension authenticates">
+    The IDE extension presents its credentials. `jwtUtils.ts` validates the JWT and confirms the device is trusted via `trustedDevice.ts`.
+  </Step>
+  <Step title="Secure channel opens">
+    Once both sides are authenticated, the bidirectional message channel in `bridgeMain.ts` begins processing messages.
+  </Step>
+</Steps>
+
+## Permission proxying
+
+When a tool requires user approval in bridge mode, the permission prompt is not shown in the terminal. Instead, `bridgePermissionCallbacks.ts` forwards the prompt to the IDE, where the user approves or denies via the IDE's native UI.
+
+<Note>
+  The same permission rules and modes (`default`, `plan`, `bypassPermissions`, `auto`) apply in bridge mode. The only difference is where the prompt appears.
+</Note>
+
+## Feature flag
+
+The bridge is controlled by the `BRIDGE_MODE` feature flag using Bun's dead-code elimination:
+
+```typescript
+import { feature } from 'bun:bundle'
+
+if (feature('BRIDGE_MODE')) {
+  // All bridge code is only included in IDE builds
+  const bridge = require('./bridge/bridgeMain.js')
+}
+```
+
+This means the entire `src/bridge/` directory is absent from standard CLI builds, keeping the binary lean for non-IDE usage.
+
+## Related
+
+- [Architecture](/architecture/overview) — Feature flags and the build system
+- [Permission system](/subsystems/permissions) — How permission proxying integrates with the core permission layer

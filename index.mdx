@@ -1,97 +1,65 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Claude Code"
+description: "Anthropic's AI-powered coding assistant for the terminal — edit files, run commands, search codebases, and manage git workflows with Claude."
 ---
 
-## Setting up
+Claude Code is a terminal-native AI coding assistant built by Anthropic. It brings Claude directly into your development workflow, letting you edit files, execute shell commands, search codebases, manage git, and coordinate multi-agent tasks — all from your terminal.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get Claude Code running in under 5 minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Install Claude Code on your system
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Tools Reference" icon="wrench" href="/reference/tools">
+    Complete catalog of all ~40 agent tools
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Commands Reference" icon="terminal" href="/reference/commands">
+    All ~85 slash commands with descriptions
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What you can do with Claude Code
 
-Everything you need to create world-class documentation.
+<CardGroup cols={3}>
+  <Card title="Edit & Search Code" icon="code">
+    Read, write, and search files using intelligent tools with permission controls
+  </Card>
+  <Card title="Run Shell Commands" icon="square-terminal">
+    Execute bash commands, run tests, and manage your development environment
+  </Card>
+  <Card title="Git Workflows" icon="code-branch">
+    Commit, review PRs, create branches, and address review comments
+  </Card>
+  <Card title="Multi-Agent Tasks" icon="robot">
+    Spawn sub-agents and coordinate parallel work with team orchestration
+  </Card>
+  <Card title="MCP Integration" icon="plug">
+    Connect to Model Context Protocol servers for extended capabilities
+  </Card>
+  <Card title="IDE Integration" icon="window">
+    Bridge to VS Code and JetBrains for a seamless IDE experience
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Explore the architecture
 
-## Need inspiration?
+<Steps>
+  <Step title="Understand the core pipeline">
+    Learn how user input flows through the CLI parser, Query Engine, and tool execution loop in the [Architecture Overview](/architecture/overview).
+  </Step>
+  <Step title="Learn the tool system">
+    Every capability Claude can invoke is a self-contained tool with its own schema, permissions, and UI. See the [Tool System](/architecture/tool-system).
+  </Step>
+  <Step title="Master slash commands">
+    Invoke powerful workflows with `/commit`, `/review`, `/mcp`, `/memory`, and ~80 more. See the [Commands Reference](/reference/commands).
+  </Step>
+  <Step title="Explore with the MCP server">
+    Use the `claude-code-explorer-mcp` package to interactively browse the source code from any MCP-compatible client. See [MCP Server Setup](/mcp-server/setup).
+  </Step>
+</Steps>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  This documentation covers the leaked Claude Code source (`@anthropic-ai/claude-code` v0.0.0-leaked). The source is read-only reference material. All original code is the property of Anthropic.
+</Note>

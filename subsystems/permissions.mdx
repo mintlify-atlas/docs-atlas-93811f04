@@ -1,0 +1,114 @@
+---
+title: "Permission system"
+description: "How Claude Code controls access to tools and operations through a centralized permission layer."
+keywords: ["permissions", "tool approval", "bypassPermissions", "permission rules", "safety"]
+---
+
+Every tool invocation passes through a centralized permission check before execution. The permission system is located in `src/hooks/toolPermission/` and is the single chokepoint for all potentially destructive operations.
+
+## Permission modes
+
+<Tabs>
+  <Tab title="default">
+    Prompts the user for approval before each potentially destructive operation. This is the standard mode for interactive sessions.
+  </Tab>
+  <Tab title="plan">
+    Shows the full execution plan upfront, then asks once for batch approval before any tools run.
+  </Tab>
+  <Tab title="bypassPermissions">
+    Auto-approves all operations without prompting. Intended only for trusted, sandboxed environments.
+
+    <Warning>
+      `bypassPermissions` skips all safety checks. Never use this mode in environments where Claude Code has access to sensitive files, credentials, or production systems.
+    </Warning>
+  </Tab>
+  <Tab title="auto">
+    An ML-based classifier automatically decides whether to approve or prompt for each operation. This mode is experimental.
+  </Tab>
+</Tabs>
+
+## How it works
+
+<Steps>
+  <Step title="Tool is invoked">
+    The Query Engine calls a tool as part of the LLM's tool-call loop.
+  </Step>
+  <Step title="checkPermissions() is called">
+    The tool's `checkPermissions(input, context)` method is called, returning a result of the shape:
+
+    ```typescript
+    { granted: boolean, reason?: string, prompt?: string }
+    ```
+  </Step>
+  <Step title="Rules are checked">
+    The permission handler checks the invocation against the configured rule set. If a matching wildcard rule grants approval, the tool proceeds immediately.
+  </Step>
+  <Step title="User is prompted or auto-approved">
+    If no rule matches, the system either prompts the user (terminal or IDE) or auto-approves based on the active permission mode.
+  </Step>
+</Steps>
+
+## Permission rules
+
+Rules use wildcard patterns to match specific tool invocations. They are configured in project or user settings.
+
+```text
+Bash(git *)           # Allow all git commands
+Bash(npm test)        # Allow 'npm test' specifically
+FileEdit(/src/*)      # Allow edits to anything under src/
+FileRead(*)           # Allow reading any file
+```
+
+The pattern format is `ToolName(argument-pattern)`. Wildcards (`*`) match any sequence of characters within the argument.
+
+<Tip>
+  Use the narrowest rule that covers your workflow. `Bash(*)` grants unrestricted shell access — prefer specific patterns like `Bash(npm test)` or `Bash(git *)`.
+</Tip>
+
+## Key files
+
+<CardGroup cols={2}>
+  <Card title="PermissionContext.ts" icon="key">
+    `src/hooks/toolPermission/PermissionContext.ts`
+
+    Holds the active permission mode and rule set. Passed into every tool execution context.
+  </Card>
+  <Card title="handlers/" icon="folder">
+    `src/hooks/toolPermission/handlers/`
+
+    Per-tool permission handlers that implement the approval logic for each tool category.
+  </Card>
+  <Card title="permissionLogging.ts" icon="file-text">
+    `src/hooks/toolPermission/permissionLogging.ts`
+
+    Logs all permission decisions for auditing and debugging.
+  </Card>
+  <Card title="types/permissions.ts" icon="code">
+    `src/types/permissions.ts`
+
+    TypeScript types for the permission rule schema, decision objects, and mode enums.
+  </Card>
+</CardGroup>
+
+## Tool permission interface
+
+Each tool implements a `checkPermissions()` method that the permission system calls before execution:
+
+```typescript
+checkPermissions(input: ToolInput, context: ToolContext): PermissionResult
+```
+
+Where `PermissionResult` is:
+
+```typescript
+interface PermissionResult {
+  granted: boolean
+  reason?: string   // Shown in audit log
+  prompt?: string   // Shown to user if prompting
+}
+```
+
+## Related
+
+- [`/memory` command](/reference/commands) — Manage project and user memories
+- [Architecture](/architecture/overview) — How the permission system fits into the Query Engine's tool-call loop

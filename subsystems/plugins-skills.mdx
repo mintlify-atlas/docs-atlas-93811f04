@@ -1,0 +1,182 @@
+---
+title: "Plugins & skills"
+description: "Extend Claude Code with installable plugins and reusable skill workflows."
+keywords: ["plugins", "skills", "extensions", "bundled skills", "custom skills", "SkillTool"]
+---
+
+Claude Code has two complementary extension systems: **plugins** for installing new capabilities, and **skills** for packaging reusable workflows. Both can be contributed by the community and loaded at runtime.
+
+---
+
+## Plugin system
+
+**Location:** `src/plugins/`, `src/services/plugins/`
+
+Plugins are installable packages that extend Claude Code with new tools, commands, and prompts. They can be installed from a marketplace or loaded from disk.
+
+### Structure
+
+<CardGroup cols={2}>
+  <Card title="Plugin loader" icon="download">
+    `src/services/plugins/`
+
+    Discovers, downloads, and initializes plugins at startup or on-demand.
+  </Card>
+  <Card title="Built-in plugins" icon="box">
+    `src/plugins/builtinPlugins.ts`
+
+    Plugins that ship with Claude Code and are always available.
+  </Card>
+  <Card title="Bundled plugins" icon="archive">
+    `src/plugins/bundled/`
+
+    Plugin code bundled directly into the Claude Code binary.
+  </Card>
+  <Card title="Plugin types" icon="code">
+    `src/types/plugin.ts`
+
+    TypeScript types defining the plugin API surface.
+  </Card>
+</CardGroup>
+
+### Plugin lifecycle
+
+<Steps>
+  <Step title="Discovery">
+    The plugin loader scans configured plugin directories and the marketplace for available plugins.
+  </Step>
+  <Step title="Installation">
+    Plugins are downloaded and registered via the `/plugin` command.
+  </Step>
+  <Step title="Loading">
+    Plugins are initialized at startup or loaded on-demand when first needed.
+  </Step>
+  <Step title="Execution">
+    Active plugins contribute tools, slash commands, and prompts to the running session.
+  </Step>
+  <Step title="Auto-update">
+    The `usePluginAutoupdateNotification` hook monitors for plugin updates and notifies the user when newer versions are available.
+  </Step>
+</Steps>
+
+### Commands
+
+| Command | Purpose |
+|---------|---------|
+| `/plugin` | Install, remove, or manage plugins |
+| `/reload-plugins` | Reload all currently installed plugins |
+
+---
+
+## Skill system
+
+**Location:** `src/skills/`
+
+Skills are reusable, named workflows that bundle prompts and tool configurations for specific tasks. They are invoked by name and execute a predefined sequence of prompts and tool calls.
+
+### Structure
+
+<CardGroup cols={2}>
+  <Card title="Bundled skills" icon="star">
+    `src/skills/bundled/`
+
+    The 16 skills that ship with Claude Code.
+  </Card>
+  <Card title="Skill loader" icon="folder-open">
+    `src/skills/loadSkillsDir.ts`
+
+    Loads skills from disk, supporting both bundled and user-created custom skills.
+  </Card>
+  <Card title="MCP skill builders" icon="wrench">
+    `src/skills/mcpSkillBuilders.ts`
+
+    Creates skills dynamically from MCP resources, bridging the MCP and skill systems.
+  </Card>
+  <Card title="Skill registry" icon="list">
+    `src/skills/bundledSkills.ts`
+
+    Central registration of all bundled skills. Custom skills are merged at load time.
+  </Card>
+</CardGroup>
+
+### Bundled skills
+
+Claude Code ships with 16 bundled skills:
+
+<AccordionGroup>
+  <Accordion title="Development workflows">
+
+    | Skill | Purpose |
+    |-------|---------|
+    | `batch` | Batch operations across multiple files |
+    | `debug` | Debugging workflows |
+    | `loop` | Iterative refinement loops |
+    | `simplify` | Simplify complex code |
+    | `verify` / `verifyContent` | Verify code correctness |
+
+  </Accordion>
+  <Accordion title="Configuration & memory">
+
+    | Skill | Purpose |
+    |-------|---------|
+    | `remember` | Persist information to memory |
+    | `updateConfig` | Modify configuration programmatically |
+    | `keybindings` | Keybinding configuration |
+
+  </Accordion>
+  <Accordion title="Agent & automation">
+
+    | Skill | Purpose |
+    |-------|---------|
+    | `scheduleRemoteAgents` | Schedule agents for remote execution |
+    | `claudeApi` | Direct Anthropic API interaction |
+    | `claudeInChrome` | Chrome extension integration |
+
+  </Accordion>
+  <Accordion title="Utilities">
+
+    | Skill | Purpose |
+    |-------|---------|
+    | `stuck` | Get unstuck when blocked |
+    | `skillify` | Create new skills from existing workflows |
+    | `loremIpsum` | Generate placeholder text |
+
+  </Accordion>
+</AccordionGroup>
+
+### Invoking skills
+
+Skills can be invoked in two ways:
+
+<Tabs>
+  <Tab title="Via SkillTool">
+    The `SkillTool` allows Claude to invoke skills as part of a tool-call loop. The LLM can select and run a skill by name.
+
+    ```text
+    Tool: SkillTool
+    Input: { "skill": "debug", "context": "..." }
+    ```
+  </Tab>
+  <Tab title="Via /skills command">
+    The `/skills` slash command lists available skills and allows direct invocation from the REPL.
+
+    ```text
+    /skills          # List all available skills
+    /skills debug    # Run the debug skill
+    ```
+  </Tab>
+</Tabs>
+
+### Creating custom skills
+
+Users can create custom skills by adding skill files to the skills directory. The skill loader (`loadSkillsDir.ts`) merges custom skills with the bundled registry at startup.
+
+<Tip>
+  Use the `skillify` bundled skill to turn a workflow you've already developed in a session into a reusable custom skill.
+</Tip>
+
+## Related
+
+- [`/plugin` command](/reference/commands) — Install and manage plugins
+- [`/skills` command](/reference/commands) — List and invoke skills
+- [MCP integration](/subsystems/mcp) — MCP skill builders connect the skill and MCP systems

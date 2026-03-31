@@ -1,0 +1,145 @@
+---
+title: "MCP Server Setup"
+description: "Register the Claude Code Explorer MCP server with Claude Code, Claude Desktop, VS Code, or Cursor."
+keywords: ["mcp", "setup", "install", "claude desktop", "vs code", "cursor", "npm"]
+---
+
+Choose the setup method that matches your client. All methods use the STDIO transport and the same `CLAUDE_CODE_SRC_ROOT` environment variable to locate the source.
+
+<Tabs>
+  <Tab title="Claude Code (npm)">
+    The quickest way to get started. No cloning required — `npx` pulls the published package on first run.
+
+    ```bash
+    claude mcp add claude-code-explorer -- npx -y claude-code-explorer-mcp
+    ```
+
+    Claude Code registers the server in your MCP config. The next time you open a session, the `claude-code-explorer` server is available.
+
+    <Note>
+      When installed from npm, `CLAUDE_CODE_SRC_ROOT` defaults to the bundled `src/` snapshot inside the npm package. To point at a different source tree, use the custom source path command below.
+    </Note>
+  </Tab>
+
+  <Tab title="Claude Code (from source)">
+    Build from a local clone for full control over the source path.
+
+    <Steps>
+      <Step title="Clone the repository">
+        ```bash
+        git clone https://github.com/nirholas/claude-code.git ~/claude-code
+        ```
+      </Step>
+      <Step title="Install dependencies and build">
+        ```bash
+        cd ~/claude-code/mcp-server && npm install && npm run build
+        ```
+
+        This compiles TypeScript to `dist/index.js`.
+      </Step>
+      <Step title="Register with Claude Code">
+        ```bash
+        claude mcp add claude-code-explorer -- node ~/claude-code/mcp-server/dist/index.js
+        ```
+
+        Replace `~/claude-code` with your actual clone path if you chose a different location.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="VS Code">
+    Create or update `.vscode/mcp.json` in your workspace root:
+
+    ```json .vscode/mcp.json
+    {
+      "servers": {
+        "claude-code-explorer": {
+          "type": "stdio",
+          "command": "node",
+          "args": ["${workspaceFolder}/mcp-server/dist/index.js"],
+          "env": {
+            "CLAUDE_CODE_SRC_ROOT": "${workspaceFolder}/src"
+          }
+        }
+      }
+    }
+    ```
+
+    `${workspaceFolder}` resolves to your VS Code workspace root at runtime. This config assumes you cloned the repo as your workspace root and have already run `npm run build` inside `mcp-server/`.
+  </Tab>
+
+  <Tab title="Claude Desktop">
+    Add the entry to your Claude Desktop config file:
+
+    - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+    - **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+
+    ```json claude_desktop_config.json
+    {
+      "mcpServers": {
+        "claude-code-explorer": {
+          "command": "node",
+          "args": ["/absolute/path/to/claude-code/mcp-server/dist/index.js"],
+          "env": {
+            "CLAUDE_CODE_SRC_ROOT": "/absolute/path/to/claude-code/src"
+          }
+        }
+      }
+    }
+    ```
+
+    <Warning>
+      Use absolute paths. Tilde expansion (`~/`) is not supported in Claude Desktop's config file — write out the full path.
+    </Warning>
+
+    Restart Claude Desktop after saving the config.
+  </Tab>
+
+  <Tab title="Cursor">
+    Add the entry to `~/.cursor/mcp.json` (create it if it does not exist). The format is identical to Claude Desktop:
+
+    ```json ~/.cursor/mcp.json
+    {
+      "mcpServers": {
+        "claude-code-explorer": {
+          "command": "node",
+          "args": ["/absolute/path/to/claude-code/mcp-server/dist/index.js"],
+          "env": {
+            "CLAUDE_CODE_SRC_ROOT": "/absolute/path/to/claude-code/src"
+          }
+        }
+      }
+    }
+    ```
+
+    <Warning>
+      Use absolute paths. Tilde expansion (`~/`) is not supported here — write the full path.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Custom source path
+
+If you want to point the server at a source tree that is not co-located with the built `dist/`, set `CLAUDE_CODE_SRC_ROOT` explicitly at registration time:
+
+```bash
+claude mcp add claude-code-explorer \
+  -e CLAUDE_CODE_SRC_ROOT=/path/to/src \
+  -- node /path/to/mcp-server/dist/index.js
+```
+
+This is useful when you install from npm but want to explore a local clone of the source.
+
+## Remove the server
+
+```bash
+claude mcp remove claude-code-explorer
+```
+
+## Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CLAUDE_CODE_SRC_ROOT` | `../src` relative to `dist/` | Path to the Claude Code `src/` directory |
+| `PORT` | `3000` | HTTP server port (HTTP mode only) |
+| `MCP_API_KEY` | _(none)_ | Bearer token for HTTP authentication (optional) |

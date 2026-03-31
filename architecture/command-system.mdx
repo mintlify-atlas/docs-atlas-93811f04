@@ -1,0 +1,309 @@
+---
+title: 'Command system'
+description: 'How slash commands work in Claude Code — the three command types, definition pattern, feature-flag gating, and how PromptCommands inject tools into LLM context.'
+keywords: ['commands', 'slash commands', 'PromptCommand', 'LocalCommand', 'LocalJSXCommand', 'REPL', 'feature flags']
+---
+
+Commands are user-facing actions invoked with a `/` prefix in the REPL (e.g., `/commit`, `/review`, `/mcp`). They live in `src/commands/` and are registered in `src/commands.ts` (~25K lines).
+
+<Note>
+  Commands are distinct from [tools](/architecture/tool-system). Tools are capabilities the LLM invokes autonomously during a query. Commands are actions the user invokes explicitly by typing `/command-name`.
+</Note>
+
+---
+
+## Command types
+
+Three command types cover the full range of use cases:
+
+<Tabs>
+  <Tab title="PromptCommand">
+    Sends a formatted prompt to the LLM with an injected tool allowlist. Used for AI-assisted actions like code review and commit message generation.
+
+    ```typescript
+    export type PromptCommand = {
+      type: 'prompt'
+      progressMessage: string
+      contentLength: number
+      argNames?: string[]
+      allowedTools?: string[]   // Tool names or wildcard patterns
+      model?: string            // Override the active model for this command
+      source: SettingSource | 'builtin' | 'mcp' | 'plugin' | 'bundled'
+      context?: 'inline' | 'fork'  // 'fork' runs as a sub-agent
+      effort?: EffortValue
+      getPromptForCommand(
+        args: string,
+        context: ToolUseContext,
+      ): Promise<ContentBlockParam[]>
+    }
+    ```
+
+    **Example** — the `/insights` command uses a lazy-loaded `PromptCommand` to defer a 113 KB module until invoked:
+
+    ```typescript
+    const usageReport: Command = {
+      type: 'prompt',
+      name: 'insights',
+      description: 'Generate a report analyzing your Claude Code sessions',
+      contentLength: 0,
+      progressMessage: 'analyzing your sessions',
+      source: 'builtin',
+      async getPromptForCommand(args, context) {
+        const real = (await import('./commands/insights.js')).default
+        if (real.type !== 'prompt') throw new Error('unreachable')
+        return real.getPromptForCommand(args, context)
+      },
+    }
+    ```
+  </Tab>
+  <Tab title="LocalCommand">
+    Runs in-process and returns plain text. Used for fast informational commands that do not require LLM involvement.
+
+    ```typescript
+    type LocalCommand = {
+      type: 'local'
+      supportsNonInteractive: boolean
+      load: () => Promise<LocalCommandModule>
+    }
+
+    // Module shape returned by load()
+    export type LocalCommandModule = {
+      call: (
+        args: string,
+        context: LocalJSXCommandContext,
+      ) => Promise<LocalCommandResult>
+    }
+
+    export type LocalCommandResult =
+      | { type: 'text'; value: string }
+      | { type: 'compact'; compactionResult: CompactionResult; displayText?: string }
+      | { type: 'skip' }
+    ```
+
+    Examples: `/cost`, `/version`, `/stats`
+  </Tab>
+  <Tab title="LocalJSXCommand">
+    Runs in-process and returns a React JSX node rendered to the terminal. Used for commands with rich interactive UI.
+
+    ```typescript
+    type LocalJSXCommand = {
+      type: 'local-jsx'
+      load: () => Promise<LocalJSXCommandModule>
+    }
+
+    // Module shape returned by load()
+    export type LocalJSXCommandModule = {
+      call: (
+        onDone: LocalJSXCommandOnDone,
+        context: ToolUseContext & LocalJSXCommandContext,
+        args: string,
+      ) => Promise<React.ReactNode>
+    }
+    ```
+
+    The `onDone` callback signals completion and can inject follow-up messages:
+
+    ```typescript
+    export type LocalJSXCommandOnDone = (
+      result?: string,
+      options?: {
+        display?: 'skip' | 'system' | 'user'
+        shouldQuery?: boolean      // Send messages to the model after completion
+        metaMessages?: string[]    // Insert as isMeta (model-visible but hidden in UI)
+        nextInput?: string
+        submitNextInput?: boolean
+      },
+    ) => void
+    ```
+
+    Examples: `/doctor`, `/install`, `/onboarding`
+  </Tab>
+</Tabs>
+
+---
+
+## Command base shape
+
+All three command types share a common `CommandBase`:
+
+```typescript
+export type CommandBase = {
+  name: string
+  description: string
+  aliases?: string[]
+  availability?: CommandAvailability[]   // 'claude-ai' | 'console'
+  isEnabled?: () => boolean              // GrowthBook / env var gating
+  isHidden?: boolean                     // Hide from typeahead and /help
+  argumentHint?: string                  // Displayed in gray after the command name
+  whenToUse?: string                     // Usage guidance for the model
+  isSensitive?: boolean                  // Args redacted from conversation history
+  immediate?: boolean                    // Execute without waiting for a stop point
+  userFacingName?: () => string          // Override the displayed name
+}
+
+export type Command = CommandBase & (PromptCommand | LocalCommand | LocalJSXCommand)
+```
+
+---
+
+## Defining a command
+
+A minimal `PromptCommand` definition:
+
+```typescript
+const command = {
+  type: 'prompt',
+  name: 'review',
+  description: 'AI-powered code review of staged/unstaged changes',
+  progressMessage: 'reviewing changes',
+  contentLength: 0,
+  allowedTools: ['Bash(git *)', 'FileRead(*)'],
+  source: 'builtin',
+  async getPromptForCommand(args, context) {
+    return [{ type: 'text', text: buildReviewPrompt(args) }]
+  },
+} satisfies Command
+```
+
+`allowedTools` accepts the same wildcard pattern format as the [permission system](/architecture/tool-system#permission-model):
+
+```
+Bash(git *)      # Allow all git subcommands
+FileRead(*)      # Allow reading any file
+FileEdit(/src/*) # Allow edits only under src/
+```
+
+---
+
+## How commands are invoked
+
+<Steps>
+  <Step title="User types /command-name">
+    The REPL input handler detects the `/` prefix and looks up the command by name (or alias) in the registered command list.
+  </Step>
+
+  <Step title="Command type dispatch">
+    - **`LocalCommand`** — `load()` is called to lazy-load the module, then `call()` executes synchronously in-process. The text result appears in the REPL.
+    - **`LocalJSXCommand`** — `load()` is called, then `call()` returns a React node that the REPL renders as a full-screen overlay.
+    - **`PromptCommand`** — `getPromptForCommand()` builds the message content, which is injected into the conversation and submitted to the Query Engine with the command's `allowedTools` as the active tool filter.
+  </Step>
+
+  <Step title="LLM context injection (PromptCommand only)">
+    The Query Engine receives the formatted prompt and the `allowedTools` list. Tools not matching the allowlist are excluded from the API call's tool spec, restricting what the model can invoke during the command's execution.
+  </Step>
+</Steps>
+
+---
+
+## Feature-flag gating and conditional imports
+
+`src/commands.ts` gates a number of commands behind `bun:bundle` feature flags. Commands inside inactive flags are completely absent from production builds:
+
+```typescript
+import { feature } from 'bun:bundle'
+
+// Dead code elimination: inactive flags strip these require() calls at build time
+const proactive =
+  feature('PROACTIVE') || feature('KAIROS')
+    ? require('./commands/proactive.js').default
+    : null
+
+const bridge = feature('BRIDGE_MODE')
+  ? require('./commands/bridge/index.js').default
+  : null
+
+const voiceCommand = feature('VOICE_MODE')
+  ? require('./commands/voice/index.js').default
+  : null
+```
+
+Environment-based conditional imports are used for internal-only commands:
+
+```typescript
+const agentsPlatform =
+  process.env.USER_TYPE === 'ant'
+    ? require('./commands/agents-platform/index.js').default
+    : null
+```
+
+<Warning>
+  Commands conditioned on `process.env.USER_TYPE === 'ant'` are Anthropic-internal and not available in public builds.
+</Warning>
+
+---
+
+## Command catalog
+
+<AccordionGroup>
+  <Accordion title="Git & version control">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/commit` | `commit.ts` | Create a git commit with an AI-generated message |
+    | `/commit-push-pr` | `commit-push-pr.ts` | Commit, push, and create a PR in one step |
+    | `/branch` | `branch/` | Create or switch git branches |
+    | `/diff` | `diff/` | View file changes (staged, unstaged, or against a ref) |
+    | `/pr_comments` | `pr_comments/` | View and address PR review comments |
+    | `/rewind` | `rewind/` | Revert to a previous state |
+  </Accordion>
+  <Accordion title="Code quality">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/review` | `review.ts` | AI-powered code review of staged/unstaged changes |
+    | `/security-review` | `security-review.ts` | Security-focused code review |
+    | `/advisor` | `advisor.ts` | Get architectural or design advice |
+    | `/bughunter` | `bughunter/` | Find potential bugs in the codebase |
+  </Accordion>
+  <Accordion title="Session & context">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/compact` | `compact/` | Compress conversation context to fit more history |
+    | `/resume` | `resume/` | Restore a previous conversation session |
+    | `/session` | `session/` | Manage sessions (list, switch, delete) |
+    | `/export` | `export/` | Export conversation to a file |
+    | `/summary` | `summary/` | Generate a summary of the current session |
+    | `/clear` | `clear/` | Clear the conversation history |
+  </Accordion>
+  <Accordion title="Configuration & settings">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/config` | `config/` | View or modify Claude Code settings |
+    | `/permissions` | `permissions/` | Manage tool permission rules |
+    | `/model` | `model/` | Switch the active model |
+    | `/effort` | `effort/` | Adjust response effort level |
+    | `/theme` | `theme/` | Change the terminal color theme |
+    | `/vim` | `vim/` | Toggle vim mode for input |
+  </Accordion>
+  <Accordion title="MCP, plugins & skills">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/mcp` | `mcp/` | Manage MCP server connections |
+    | `/plugin` | `plugin/` | Install, remove, or manage plugins |
+    | `/reload-plugins` | `reload-plugins/` | Reload all installed plugins |
+    | `/skills` | `skills/` | View and manage skills |
+  </Accordion>
+  <Accordion title="Diagnostics & status">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/doctor` | `doctor/` | Run environment diagnostics |
+    | `/status` | `status/` | Show system and session status |
+    | `/cost` | `cost/` | Display token usage and estimated cost |
+    | `/stats` | `stats/` | Show session statistics |
+    | `/version` | `version.ts` | Show Claude Code version |
+  </Accordion>
+  <Accordion title="IDE & desktop integration">
+    | Command | Source | Description |
+    |---------|--------|-------------|
+    | `/bridge` | `bridge/` | Manage IDE bridge connections (feature-gated) |
+    | `/ide` | `ide/` | Open in IDE |
+    | `/desktop` | `desktop/` | Hand off to the desktop app |
+    | `/teleport` | `teleport/` | Transfer session to another device |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## See also
+
+- [Architecture overview](/architecture/overview) — Where the command system fits in the full pipeline
+- [Tool System](/architecture/tool-system) — Agent tools (distinct from slash commands)
+- [Query Engine](/architecture/query-engine) — How `PromptCommand` prompts are processed

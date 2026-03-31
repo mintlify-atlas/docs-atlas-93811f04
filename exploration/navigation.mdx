@@ -1,0 +1,189 @@
+---
+title: "Navigating the codebase"
+description: "Orientation guide for finding your way around the Claude Code source — ~1,900 files, 512K+ lines of TypeScript."
+keywords: ["codebase", "navigation", "source code", "file structure", "grep", "ripgrep"]
+---
+
+This is a read-only reference codebase. There is no build system or test suite to run — the goal is to understand how a production AI coding assistant is built. The source is pure TypeScript running on the Bun runtime with a React + Ink terminal UI.
+
+## Orientation
+
+Start with these files before exploring anything else. They form the spine of the entire system.
+
+| What | Where |
+|------|-------|
+| CLI entrypoint | `src/main.tsx` |
+| Core LLM engine | `src/QueryEngine.ts` (~46K lines) |
+| Tool definitions | `src/Tool.ts` (~29K lines) |
+| Command registry | `src/commands.ts` (~25K lines) |
+| Tool registry | `src/tools.ts` |
+| Context collection | `src/context.ts` |
+| All tool implementations | `src/tools/` (40 subdirectories) |
+| All command implementations | `src/commands/` (~85 subdirectories + 15 files) |
+
+## Finding things
+
+### How does tool X work?
+
+<Steps>
+  <Step title="Go to the tool directory">
+    Every tool lives at `src/tools/{ToolName}/`. For example, `src/tools/BashTool/`.
+  </Step>
+  <Step title="Read the main implementation">
+    The core logic is in `{ToolName}.ts` or `{ToolName}.tsx` inside that directory.
+  </Step>
+  <Step title="Check the UI component">
+    `UI.tsx` contains the React component that renders the tool's invocation and result in the terminal.
+  </Step>
+  <Step title="Read the system prompt contribution">
+    `prompt.ts` defines what this tool adds to the system prompt sent to the LLM.
+  </Step>
+</Steps>
+
+**Example — BashTool:**
+
+```text
+src/tools/BashTool/
+├── BashTool.ts      ← Core execution logic
+├── UI.tsx           ← How bash output renders in terminal
+├── prompt.ts        ← What the system prompt says about bash
+└── index.ts         ← Re-exports BashTool
+```
+
+### How does command X work?
+
+Check `src/commands/{command-name}/` (directory) or `src/commands/{command-name}.ts` (file).
+
+- **PromptCommands** — look for `getPromptForCommand()`, which builds a formatted prompt sent to the LLM with injected tools.
+- **LocalCommands** — look for the direct implementation function that runs in-process and returns text or JSX.
+
+### How does feature X work?
+
+<CardGroup cols={2}>
+  <Card title="Permissions" icon="shield">
+    `src/hooks/toolPermission/`
+
+    Checks permissions on every tool invocation before execution runs.
+  </Card>
+  <Card title="IDE bridge" icon="plug">
+    `src/bridge/bridgeMain.ts`
+
+    Bidirectional communication with VS Code and JetBrains extensions.
+  </Card>
+  <Card title="MCP client" icon="server">
+    `src/services/mcp/`
+
+    Model Context Protocol connection management and tool invocation.
+  </Card>
+  <Card title="Plugin system" icon="puzzle">
+    `src/plugins/` + `src/services/plugins/`
+
+    Plugin loading, built-in plugins, and bundled plugin code.
+  </Card>
+  <Card title="Skills" icon="graduation-cap">
+    `src/skills/`
+
+    Reusable workflow definitions executed through `SkillTool`.
+  </Card>
+  <Card title="Voice input" icon="microphone">
+    `src/voice/` + `src/services/voice.ts`
+
+    Voice capture and transcription pipeline.
+  </Card>
+  <Card title="Multi-agent" icon="network">
+    `src/coordinator/`
+
+    Sub-agent spawning and team-level orchestration.
+  </Card>
+  <Card title="Memory" icon="database">
+    `src/memdir/`
+
+    Persistent memory directory and memory extraction.
+  </Card>
+  <Card title="Authentication" icon="key">
+    `src/services/oauth/`
+
+    OAuth 2.0 flow, JWT handling, and macOS Keychain integration.
+  </Card>
+  <Card title="Config schemas" icon="file-code">
+    `src/schemas/`
+
+    Zod schemas (`zod/v4` API) for all user, project, and org settings.
+  </Card>
+  <Card title="State management" icon="layers">
+    `src/state/`
+
+    `AppState` store, selectors, and change observers.
+  </Card>
+  <Card title="Context collection" icon="info">
+    `src/context.ts`
+
+    Assembles OS, shell, git, and user context before each query.
+  </Card>
+</CardGroup>
+
+## API call flow
+
+Trace a full round-trip from user input to tool execution:
+
+```text
+src/main.tsx                    ← CLI parsing, startup optimization
+  → src/replLauncher.tsx        ← REPL session start
+    → src/QueryEngine.ts        ← Core engine: streaming, tool loops, retries
+      → src/services/api/       ← Anthropic SDK client
+        → (Anthropic API)       ← HTTP / streaming SSE
+      ← Tool use response
+      → src/tools/{ToolName}/   ← Tool execution
+      ← Tool result
+      → (feed back to API)      ← Continue the tool-call loop
+```
+
+<Note>
+  The tool-call loop in `QueryEngine.ts` can iterate many times in a single user turn — the LLM keeps requesting tools until it produces a final text response with no tool calls.
+</Note>
+
+## Key files by size
+
+The largest files contain the most logic and are worth studying first.
+
+| File | Lines | What's inside |
+|------|-------|---------------|
+| `src/QueryEngine.ts` | ~46K | Streaming responses, tool-call loops, thinking mode, retry logic, token counting, context management |
+| `src/Tool.ts` | ~29K | Tool types, `buildTool` factory, permission models, progress state |
+| `src/commands.ts` | ~25K | Command registry, conditional loading per environment |
+| `src/main.tsx` | — | CLI parser, startup optimization, parallel prefetch side-effects |
+| `src/context.ts` | — | OS, shell, git, and user context assembly |
+
+## Useful search patterns
+
+Use these ripgrep patterns to find things quickly across the source.
+
+```bash
+# Find all tool definitions
+rg "buildTool\(" src/tools/
+
+# Find all command definitions
+rg "satisfies Command" src/commands/
+
+# Find feature flag usage
+rg "feature\(" src/
+
+# Find Anthropic-internal gates
+rg "USER_TYPE.*ant" src/
+
+# Find all React hooks
+rg "^export function use" src/hooks/
+
+# Find all Zod schemas
+rg "z\.object\(" src/schemas/
+
+# Find all system prompt contributions
+rg "prompt\(" src/tools/*/prompt.ts
+
+# Find permission rule patterns
+rg "checkPermissions" src/tools/
+```
+
+<Tip>
+  Use `rg --files-with-matches` instead of `rg` when you only want file paths, not line content. This is useful when you know what you're looking for but want to scope your reading list first.
+</Tip>

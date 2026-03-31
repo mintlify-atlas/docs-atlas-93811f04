@@ -1,0 +1,180 @@
+---
+title: 'State & UI layer'
+description: 'How Claude Code manages state with AppStateStore and React context, and renders its terminal UI with React, Ink, and ~140 components.'
+keywords: ['state management', 'AppState', 'React', 'Ink', 'terminal UI', 'hooks', 'components', 'Zod', 'config schemas']
+---
+
+Claude Code's entire UI is built with **React + [Ink](https://github.com/vadimdemedes/ink)** — React for the terminal. This means components, hooks, context providers, and re-render optimization all work exactly as they do in a web app, with Ink translating React's output to terminal escape sequences.
+
+---
+
+## State management
+
+State is managed through a **custom store + React context** pattern. The `AppState` object is the single source of truth for all mutable session state.
+
+### AppStateStore
+
+`src/state/AppStateStore.ts` defines the shape of `AppState` — a large plain object covering:
+
+- Conversation messages and history
+- Active tool permission context (`ToolPermissionContext`)
+- MCP server connections and resources
+- Session metadata (model, effort, theme, cost tracking)
+- Background task states
+- Plugin and skill state
+- Attribution, file history, and speculation state
+
+```typescript
+// Accessing state inside a tool
+const appState = context.getAppState()
+
+// Updating state inside a tool (immutable update pattern)
+context.setAppState(prev => ({
+  ...prev,
+  someField: newValue,
+}))
+```
+
+<Note>
+  `setAppState` in sub-agents is a no-op for session-scoped infrastructure. Use `setAppStateForTasks` (when available) to reach the root store from a nested agent context.
+</Note>
+
+### Store
+
+`src/state/store.ts` exports the `Store<T>` type — a lightweight observable wrapper around `AppState`:
+
+```typescript
+export type Store<T> = {
+  getState(): T
+  setState(f: (prev: T) => T): void
+  subscribe(listener: () => void): () => void
+}
+```
+
+### Context providers
+
+`src/context/` contains React context providers that expose slices of state or derived values to the component tree:
+
+| Provider | File | Purpose |
+|----------|------|---------|
+| Notifications | `notifications.tsx` | Rate limits, deprecation warnings, permission alerts |
+| Stats | `stats.tsx` | Session statistics (token counts, turn counts) |
+| FPS metrics | `fpsMetrics.tsx` | Terminal render frame rate tracking |
+| Modal | `modalContext.tsx` | Full-screen modal overlay management |
+| Overlay | `overlayContext.tsx` | Layered overlay state |
+| Queued messages | `QueuedMessageContext.tsx` | Buffered messages awaiting render |
+| Voice | `voice.tsx` | Voice input/output state (feature-gated) |
+
+### Selectors and change observers
+
+- `src/state/selectors.ts` — pure functions that derive computed values from `AppState`
+- `src/state/onChangeAppState.ts` — registers side-effects that fire when specific state keys change (e.g., persisting settings to disk when they are updated)
+
+---
+
+## UI components (~140)
+
+Components live in `src/components/` and are built from:
+
+- **Ink primitives** — `Box` (flexbox layout), `Text` (styled text), `useInput()` (keyboard events)
+- **[Chalk](https://github.com/chalk/chalk)** — terminal color and style strings
+- **React Compiler** — enabled for optimized re-renders, reducing unnecessary updates in the message stream
+- **Design system primitives** — shared atoms in `src/components/design-system/`
+
+<Tip>
+  React Compiler transforms component functions at build time to memoize them automatically, without requiring manual `useMemo` / `useCallback` calls.
+</Tip>
+
+### Notable component groups
+
+<AccordionGroup>
+  <Accordion title="Message rendering">
+    Components for rendering the conversation stream — assistant text, tool-use blocks, tool results, progress indicators, and code blocks with syntax highlighting.
+  </Accordion>
+  <Accordion title="Input">
+    The REPL input line with typeahead, vim mode, paste handling, and slash command autocomplete. Backed by hooks in `src/hooks/` (`useTextInput`, `useVimInput`, `usePasteHandler`, `useInputBuffer`).
+  </Accordion>
+  <Accordion title="Permission dialogs">
+    Inline permission prompts that pause tool execution and ask the user to approve, deny, or set a persistent rule. These integrate with `src/hooks/toolPermission/`.
+  </Accordion>
+  <Accordion title="Design system">
+    `src/components/design-system/` — primitive layout and typography components used across the rest of the UI to enforce visual consistency.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Screens
+
+Full-screen UI modes live in `src/screens/`:
+
+| Screen | File | Purpose |
+|--------|------|---------|
+| REPL | `REPL.tsx` | Main interactive REPL — the default screen |
+| Doctor | `Doctor.tsx` | Environment diagnostics launched by `/doctor` |
+| Resume conversation | `ResumeConversation.tsx` | Session restore picker launched by `/resume` |
+
+`REPL.tsx` is the root of the interactive session — it renders the message stream, input line, status bar, and any active overlays.
+
+---
+
+## Hooks (~80)
+
+`src/hooks/` contains React hooks following standard patterns. Categories:
+
+<AccordionGroup>
+  <Accordion title="Permission hooks">
+    - `useCanUseTool` — evaluates whether a tool call should be allowed given the current permission mode and rules
+    - `src/hooks/toolPermission/` — the full permission evaluation pipeline, including ML classifier integration, wildcard rule matching, and user prompt rendering
+  </Accordion>
+  <Accordion title="IDE integration hooks">
+    - `useIDEIntegration` — detects and manages the active IDE bridge connection
+    - `useIdeConnectionStatus` — reactive connection status for the IDE extension
+    - `useDiffInIDE` — opens file diffs in the connected IDE
+  </Accordion>
+  <Accordion title="Input handling hooks">
+    - `useTextInput` — controlled text input with cursor management
+    - `useVimInput` — vim-mode input state machine
+    - `usePasteHandler` — multi-line paste detection and handling
+    - `useInputBuffer` — raw keyboard buffer management
+  </Accordion>
+  <Accordion title="Session management hooks">
+    - `useSessionBackgrounding` — handles the session going to the background (e.g., `Ctrl+Z`)
+    - `useRemoteSession` — manages remote session state for the bridge/teleport features
+    - `useAssistantHistory` — up-arrow history for the input line
+  </Accordion>
+  <Accordion title="Plugin and skill hooks">
+    - `useManagePlugins` — plugin installation, removal, and reload
+    - `useSkillsChange` — reacts to skill directory changes and reloads the command list
+  </Accordion>
+  <Accordion title="Notification hooks">
+    `src/hooks/notifs/` — reactive hooks for displaying rate limit warnings, deprecation notices, and other transient notifications in the status bar.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Configuration schemas
+
+### Zod schemas (`src/schemas/`)
+
+All configuration is validated with [Zod](https://zod.dev) schemas (using the `zod/v4` API):
+
+| Schema | Purpose |
+|--------|---------|
+| User settings | Per-user preferences (model, theme, keybindings, etc.) |
+| Project settings | Per-project configuration (`CLAUDE.md`, allowed tools, etc.) |
+| Organization policies | Enterprise MDM policy enforcement |
+| Permission rules | `alwaysAllow`, `alwaysDeny`, `alwaysAsk` rule sets |
+
+### Migrations (`src/migrations/`)
+
+When the config schema changes between versions, migration functions in `src/migrations/` read the old format and transform it to the current schema. This runs automatically at startup when an outdated config file is detected.
+
+---
+
+## See also
+
+- [Architecture overview](/architecture/overview) — How the UI and state layers fit into the full pipeline
+- [Query Engine](/architecture/query-engine) — How `getAppState` / `setAppState` are threaded through tool execution
+- [Tool System](/architecture/tool-system) — How tools access and mutate `AppState` via `ToolUseContext`

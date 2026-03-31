@@ -1,0 +1,101 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Claude Code",
+  "projectDescription": "Anthropic's official CLI tool for AI-powered coding assistance — editing files, running commands, searching codebases, and managing git workflows from the terminal.",
+  "theme": "luma",
+  "primaryColor": "#848c8e",
+  "lightColor": "#11161e",
+  "darkColor": "#cfd0d2",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/query-engine",
+              "architecture/tool-system",
+              "architecture/command-system",
+              "architecture/state-ui"
+            ]
+          },
+          {
+            "group": "Subsystems",
+            "pages": [
+              "subsystems/permissions",
+              "subsystems/mcp",
+              "subsystems/bridge",
+              "subsystems/plugins-skills",
+              "subsystems/memory-tasks"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/tools",
+              "reference/commands",
+              "reference/configuration",
+              "reference/feature-flags"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Exploration",
+        "groups": [
+          {
+            "group": "MCP Server",
+            "pages": [
+              "mcp-server/overview",
+              "mcp-server/setup",
+              "mcp-server/tools-prompts"
+            ]
+          },
+          {
+            "group": "Codebase Guide",
+            "pages": [
+              "exploration/navigation",
+              "exploration/patterns",
+              "exploration/study-paths"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "AI-powered coding assistant running directly in the terminal",
+    "~40 agent tools for file I/O, shell execution, web search, and more",
+    "~85 slash commands for git, code review, configuration, and diagnostics",
+    "Multi-agent orchestration with sub-agent spawning and team coordination",
+    "MCP (Model Context Protocol) client and server support",
+    "IDE integration via bridge layer (VS Code, JetBrains)",
+    "Persistent memory system via CLAUDE.md files",
+    "Plugin and skill extensibility system",
+    "React + Ink terminal UI with full reactive component model",
+    "Voice input support and vim mode"
+  ],
+  "publicApiSurface": [
+    "claude (CLI binary entrypoint)",
+    "buildTool() — tool factory function",
+    "QueryEngine — core LLM streaming and tool-call loop",
+    "BashTool, FileReadTool, FileEditTool, FileWriteTool",
+    "GlobTool, GrepTool, WebFetchTool, WebSearchTool",
+    "AgentTool, TaskCreateTool, TeamCreateTool",
+    "MCPTool, SkillTool, LSPTool",
+    "/commit, /review, /mcp, /config, /doctor, /memory",
+    "PermissionContext — tool permission checking",
+    "AppState — global application state store",
+    "claude-code-explorer-mcp npm package (MCP server)"
+  ]
+}

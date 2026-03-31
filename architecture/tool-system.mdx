@@ -1,0 +1,290 @@
+---
+title: 'Tool system'
+description: 'How Claude Code tools are defined with buildTool(), registered in src/tools.ts, and invoked by the Query Engine during LLM tool-call loops.'
+keywords: ['tools', 'buildTool', 'tool definition', 'permission model', 'Zod', 'tool-call loop', 'concurrency']
+---
+
+Every capability Claude can invoke is a **tool**. Tools live in `src/tools/<ToolName>/` as self-contained modules and are registered in `src/tools.ts`. The Query Engine discovers them during LLM tool-call loops and executes them when the model requests them.
+
+---
+
+## Tool definition pattern
+
+All tools are created through the `buildTool()` factory (`src/Tool.ts`). This function fills in safe defaults for optional methods so every `Tool` object always has a complete interface.
+
+```typescript
+export function buildTool<D extends AnyToolDef>(def: D): BuiltTool<D> {
+  return {
+    ...TOOL_DEFAULTS,
+    userFacingName: () => def.name,
+    ...def,
+  } as BuiltTool<D>
+}
+```
+
+**Defaults applied by `buildTool()`:**
+
+| Method | Default | Rationale |
+|--------|---------|-----------|
+| `isEnabled` | `() => true` | Tools are enabled by default |
+| `isConcurrencySafe` | `() => false` | Fail-closed — assume not safe to run in parallel |
+| `isReadOnly` | `() => false` | Fail-closed — assume the tool writes |
+| `isDestructive` | `() => false` | Non-destructive by default |
+| `checkPermissions` | `allow` | Defer to the general permission system |
+| `toAutoClassifierInput` | `''` | Skip ML classifier unless overridden |
+| `userFacingName` | `name` | Falls back to the tool's registered name |
+
+### Full tool definition shape
+
+```typescript
+export const GlobTool = buildTool({
+  name: 'Glob',
+  searchHint: 'find files by name pattern or wildcard',
+  inputSchema: z.strictObject({
+    pattern: z.string().describe('The glob pattern to match files against'),
+    path: z.string().optional().describe(
+      'The directory to search in. Defaults to the current working directory.'
+    ),
+  }),
+
+  async call(args, context, canUseTool, parentMessage, onProgress) {
+    // Execute and return { data: result }
+  },
+
+  async checkPermissions(input, context) {
+    return checkReadPermissionForTool(input.path ?? getCwd(), context)
+  },
+
+  isConcurrencySafe(_input) { return true },  // read-only: safe to parallelize
+  isReadOnly(_input) { return true },
+
+  prompt(options) {
+    // Returns a string injected into the system prompt
+    return DESCRIPTION
+  },
+
+  renderToolUseMessage(input, options) {
+    return <GlobToolUseMessage input={input} />
+  },
+
+  renderToolResultMessage(content, progressMessages, options) {
+    return <GlobToolResultMessage content={content} />
+  },
+})
+```
+
+---
+
+## Directory structure per tool
+
+Each tool is a self-contained module directory:
+
+```text
+src/tools/GlobTool/
+├── GlobTool.ts
+├── UI.tsx
+├── prompt.ts
+└── utils.ts
+```
+
+| File | Purpose |
+|------|---------|
+| `GlobTool.ts` | Main implementation — schema, `call()`, permission checks, concurrency flags |
+| `UI.tsx` | Terminal rendering for invocation display and result display |
+| `prompt.ts` | System prompt contribution — the description Claude sees in its context |
+| `utils.ts` | Tool-specific helper functions |
+
+---
+
+## Tool properties
+
+<AccordionGroup>
+  <Accordion title="Input schema (Zod)">
+    Every tool declares its parameters with a [Zod](https://zod.dev) schema (using the `zod/v4` API from `zod@^3.24.0`). The schema is used for:
+
+    - Runtime validation of LLM-provided arguments
+    - JSON Schema generation for the Anthropic API tool spec
+    - TypeScript inference for the `call()` function's `args` parameter
+
+    ```typescript
+    inputSchema: z.strictObject({
+      pattern: z.string().describe('The glob pattern to match files against'),
+      path: z.string().optional(),
+    })
+    ```
+
+    <Note>
+      `z.strictObject()` rejects unknown keys, preventing the LLM from injecting unexpected parameters.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Permission model">
+    Every tool invocation passes through the permission system (`src/hooks/toolPermission/`). Tools implement `checkPermissions()` which returns a `PermissionResult`:
+
+    ```typescript
+    async checkPermissions(input, context): Promise<PermissionResult> {
+      return checkReadPermissionForTool(input.path ?? getCwd(), context)
+    }
+    ```
+
+    Permission modes:
+
+    | Mode | Behavior |
+    |------|----------|
+    | `default` | Prompt the user for each potentially destructive operation |
+    | `plan` | Show the full plan, ask once before execution |
+    | `bypassPermissions` | Auto-approve everything (use with caution) |
+    | `auto` | ML-based classifier decides |
+
+    Permission rules use wildcard patterns:
+
+    ```
+    Bash(git *)        # Allow all git commands
+    FileEdit(/src/*)   # Allow edits to anything under src/
+    FileRead(*)        # Allow reading any file
+    ```
+  </Accordion>
+
+  <Accordion title="Execution logic">
+    The `call()` function is the tool's implementation. It receives validated args, a `ToolUseContext` (with access to `AppState`, abort signal, file cache, etc.), the permission-check function, the parent message, and an `onProgress` callback for streaming progress events.
+
+    ```typescript
+    async call(
+      args: z.infer<typeof inputSchema>,
+      context: ToolUseContext,
+      canUseTool: CanUseToolFn,
+      parentMessage: AssistantMessage,
+      onProgress: (data: ToolProgressData) => void,
+    ): Promise<{ data: Output; newMessages?: Message[] }>
+    ```
+  </Accordion>
+
+  <Accordion title="UI components">
+    Each tool provides React components for terminal rendering. These are called by the REPL to display tool invocations and results in the message stream:
+
+    - `renderToolUseMessage(input, options)` — rendered as soon as the tool call starts streaming (input may be partial)
+    - `renderToolResultMessage(content, progressMessages, options)` — rendered when execution completes
+    - `renderToolUseProgressMessage(...)` — optional live progress UI while the tool runs
+    - `renderGroupedToolUse(...)` — optional grouped rendering when multiple instances run in parallel
+  </Accordion>
+
+  <Accordion title="Concurrency safety">
+    Tools declare whether they can safely run in parallel with other tools:
+
+    ```typescript
+    isConcurrencySafe(_input) { return true }   // read-only: safe
+    isConcurrencySafe(_input) { return false }  // writes: serialize
+    ```
+
+    The Query Engine uses this flag to decide whether to await tool results sequentially or fire them concurrently during multi-tool LLM responses.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Tool catalog
+
+<Tabs>
+  <Tab title="File system">
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `FileReadTool` | Read file contents — text, images, PDFs, notebooks. Supports line ranges | Yes |
+    | `FileWriteTool` | Create or overwrite files | No |
+    | `FileEditTool` | Partial file modification via string replacement | No |
+    | `GlobTool` | Find files matching glob patterns (e.g. `**/*.ts`) | Yes |
+    | `GrepTool` | Content search using ripgrep (regex-capable) | Yes |
+    | `NotebookEditTool` | Edit Jupyter notebook cells | No |
+    | `TodoWriteTool` | Write to a structured todo/task file | No |
+  </Tab>
+  <Tab title="Shell & execution">
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `BashTool` | Execute shell commands in bash | No |
+    | `PowerShellTool` | Execute PowerShell commands (Windows) | No |
+    | `REPLTool` | Run code in a persistent REPL session (Python, Node, etc.) | No |
+  </Tab>
+  <Tab title="Agent & orchestration">
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `AgentTool` | Spawn a sub-agent for complex tasks | No |
+    | `SendMessageTool` | Send messages between agents | No |
+    | `TeamCreateTool` | Create a team of parallel agents | No |
+    | `TeamDeleteTool` | Remove a team agent | No |
+    | `EnterPlanModeTool` | Switch to planning mode (no execution) | No |
+    | `ExitPlanModeTool` | Exit planning mode, resume execution | No |
+    | `EnterWorktreeTool` | Isolate work in a git worktree | No |
+    | `ExitWorktreeTool` | Exit worktree isolation | No |
+    | `SleepTool` | Pause execution (proactive mode) | Yes |
+    | `SyntheticOutputTool` | Generate structured output | Yes |
+  </Tab>
+  <Tab title="Task management">
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `TaskCreateTool` | Create a new background task | No |
+    | `TaskUpdateTool` | Update a task's status or details | No |
+    | `TaskGetTool` | Get details of a specific task | Yes |
+    | `TaskListTool` | List all tasks | Yes |
+    | `TaskOutputTool` | Get output from a completed task | Yes |
+    | `TaskStopTool` | Stop a running task | No |
+  </Tab>
+  <Tab title="Web, MCP & more">
+    **Web**
+
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `WebFetchTool` | Fetch content from a URL | Yes |
+    | `WebSearchTool` | Search the web | Yes |
+
+    **MCP (Model Context Protocol)**
+
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `MCPTool` | Invoke tools on connected MCP servers | Varies |
+    | `ListMcpResourcesTool` | List resources exposed by MCP servers | Yes |
+    | `ReadMcpResourceTool` | Read a specific MCP resource | Yes |
+    | `McpAuthTool` | Handle MCP server authentication | No |
+    | `ToolSearchTool` | Discover deferred/dynamic tools from MCP servers | Yes |
+
+    **Integration**
+
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `LSPTool` | Language Server Protocol operations (go-to-definition, find references) | Yes |
+    | `SkillTool` | Execute a registered skill | Varies |
+
+    **Scheduling**
+
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `ScheduleCronTool` | Create a scheduled cron trigger | No |
+    | `RemoteTriggerTool` | Fire a remote trigger | No |
+
+    **Utility**
+
+    | Tool | Description | Read-only |
+    |------|-------------|-----------|
+    | `AskUserQuestionTool` | Prompt the user for input during execution | Yes |
+    | `BriefTool` | Generate a brief/summary | Yes |
+    | `ConfigTool` | Read or modify Claude Code configuration | No |
+  </Tab>
+</Tabs>
+
+---
+
+## Registration and presets
+
+Tools are registered in `src/tools.ts` and grouped into **presets** for different contexts:
+
+- **Full toolset** — all tools available during normal development sessions
+- **Read-only preset** — only read-only tools, used for code review contexts
+- **MCP-filtered** — dynamic subset based on connected MCP server capabilities
+
+The Query Engine receives a `Tools` array at construction time and resolves tool calls against it using `toolMatchesName()`.
+
+---
+
+## See also
+
+- [Architecture overview](/architecture/overview) — Where the tool system fits in the full pipeline
+- [Query Engine](/architecture/query-engine) — How tools are invoked during LLM tool-call loops
+- [Command System](/architecture/command-system) — Slash commands (distinct from agent tools)
